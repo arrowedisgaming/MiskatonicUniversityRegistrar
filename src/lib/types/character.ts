@@ -83,6 +83,8 @@ export interface PlayRollHistorySanCheckEntry {
 	outcome: CoCPercentileOutcome;
 	isFumble: boolean;
 	lossApplied: boolean;
+	bonusDieCount?: number;
+	penaltyDieCount?: number;
 }
 
 export interface PlayRollHistorySanLossEntry {

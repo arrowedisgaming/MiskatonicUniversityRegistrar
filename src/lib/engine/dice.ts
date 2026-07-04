@@ -70,3 +70,54 @@ export function roll2d6plus6x5(rng: Rng = cryptoRng): { rolls: number[]; total: 
 export function rollLuck(rng: Rng = cryptoRng): { rolls: number[]; total: number } {
 	return roll3d6x5(rng);
 }
+
+export interface PercentileModifierRoll {
+	/** Tens face values in draw order (0, 10, ..., 90); index 0 is the base die. */
+	tensDice: number[];
+	/** Ones face value, 0-9, shared by every candidate. */
+	onesDie: number;
+	/** One candidate per tens die, 1..100 (a tens face of 0 with onesDie 0 reads as 100). */
+	candidates: number[];
+	/** Index into tensDice/candidates of the kept die; ties keep the first drawn. */
+	keptIndex: number;
+	/** Effective d100 result, 1..100. */
+	roll: number;
+	/** Net modifier actually applied, clamped to [-2, 2]. Positive = bonus, negative = penalty. */
+	netModifier: number;
+}
+
+/**
+ * Roll a CoC 7e percentile check with bonus/penalty dice. netModifier > 0 draws
+ * that many extra tens dice and keeps the lowest resulting candidate (bonus);
+ * netModifier < 0 keeps the highest (penalty). Draw order is all tens dice
+ * first, then the single ones die — tests relying on sequenceRng depend on
+ * this order. netModifier is clamped to [-2, 2]; 0 behaves identically to a
+ * plain rollDie(100).
+ */
+export function rollPercentileWithModifier(
+	netModifier: number,
+	rng: Rng = cryptoRng
+): PercentileModifierRoll {
+	const net = Math.max(-2, Math.min(2, Math.trunc(netModifier)));
+	const tensCount = 1 + Math.abs(net);
+
+	const tensDice = Array.from({ length: tensCount }, () => (rng(10) - 1) * 10);
+	const onesDie = rng(10) - 1;
+	const candidates = tensDice.map((tens) => (tens + onesDie === 0 ? 100 : tens + onesDie));
+
+	let keptIndex = 0;
+	for (let i = 1; i < candidates.length; i++) {
+		if (net > 0 ? candidates[i] < candidates[keptIndex] : candidates[i] > candidates[keptIndex]) {
+			keptIndex = i;
+		}
+	}
+
+	return {
+		tensDice,
+		onesDie,
+		candidates,
+		keptIndex,
+		roll: candidates[keptIndex],
+		netModifier: net
+	};
+}

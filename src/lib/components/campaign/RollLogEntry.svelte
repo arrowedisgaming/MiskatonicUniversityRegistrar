@@ -45,17 +45,27 @@
 		}
 	});
 
+	function modifierDiceSuffix(target: { bonusDieCount?: number; penaltyDieCount?: number }): string {
+		if (target.bonusDieCount) {
+			return ` · ${target.bonusDieCount} bonus ${target.bonusDieCount === 1 ? 'die' : 'dice'}`;
+		}
+		if (target.penaltyDieCount) {
+			return ` · ${target.penaltyDieCount} penalty ${target.penaltyDieCount === 1 ? 'die' : 'dice'}`;
+		}
+		return '';
+	}
+
 	const body = $derived.by(() => {
 		switch (entry.targetKind) {
 			case 'characteristic':
 			case 'skill':
-				return `${entry.outcome} — rolled ${entry.effectiveRoll} vs target ${entry.target}${entry.isFumble ? ' (fumble)' : ''}`;
+				return `${entry.outcome} — rolled ${entry.effectiveRoll} vs target ${entry.target}${entry.isFumble ? ' (fumble)' : ''}${modifierDiceSuffix(entry)}`;
 			case 'weaponDamage':
 				return `${entry.formula} = ${entry.total}`;
 			case 'skillDevelopment':
 				return `Eligibility ${entry.eligibilityRoll} ${entry.eligibilityPassed ? '✓' : '✗'}, +${entry.improvement} → ${entry.afterTotal}`;
 			case 'sanCheck':
-				return `${entry.outcome} — ${entry.effectiveRoll}/${entry.target}${entry.isFumble ? ' (fumble)' : ''}`;
+				return `${entry.outcome} — ${entry.effectiveRoll}/${entry.target}${entry.isFumble ? ' (fumble)' : ''}${modifierDiceSuffix(entry)}`;
 			case 'sanLoss':
 				return `Lost ${entry.applied} (${entry.sanBefore} → ${entry.sanAfter})${entry.triggeredIndefinite ? ' · indefinite madness' : entry.triggeredTemporary ? ' · temporary madness' : ''}`;
 			case 'genericDice':

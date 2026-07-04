@@ -51,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-07-04
+
+### Added
+- **Bonus/penalty dice in Play Mode.** A stepper next to the In-Play Tracking header arms up to two bonus or penalty dice for the next percentile roll (skills, characteristics, Sanity checks); it auto-resets to zero after each roll. Extra tens dice animate in the 3D dice tray, and the kept result follows CoC 7e rules (bonus keeps the lowest tens digit, penalty keeps the highest). Roll history and the campaign roll log record the dice used, and rolls made with bonus dice correctly earn no skill-development mark per RAW.
+
+### Fixed
+- **Sheet pages no longer render inert in local dev.** Because `node_modules` is a symlink into the shared node-modules-store (outside the project root), Vite's dev server 403'd its own client runtime and pages never hydrated — clicking Play Mode (or any button) did nothing. `vite.config.ts` now adds the symlink's real target to `server.fs.allow` (alongside the default workspace root) so the runtime loads and pages hydrate.
+
 ## [0.21.1] - 2026-05-28
 
 ### Added

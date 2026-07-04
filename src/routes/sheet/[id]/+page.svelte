@@ -52,8 +52,9 @@
 	import DevelopmentPhasePanel from '$lib/components/investigator/DevelopmentPhasePanel.svelte';
 	import SanToolsPanel from '$lib/components/investigator/SanToolsPanel.svelte';
 	import FreeDiceRoller from '$lib/components/dice/FreeDiceRoller.svelte';
+	import PercentileModifierStepper from '$lib/components/dice/PercentileModifierStepper.svelte';
 	import SkillSortControls from '$lib/components/skills/SkillSortControls.svelte';
-	import { rollDie, rollSum } from '$lib/engine/dice';
+	import { rollDie, rollSum, rollPercentileWithModifier, type PercentileModifierRoll } from '$lib/engine/dice';
 	import { showDiceRoll } from '$lib/stores/dice-rolls';
 	import { makeDiceRollRequest, type DiceGroup } from '$lib/dice/protocol';
 	import { sortSkillsForDisplay, type SkillSortDirection, type SkillSortMode } from '$lib/engine/skill-sort';
@@ -145,6 +146,9 @@
 	let diceRolling = $state(false);
 	let lastRollBanner = $state<{ title: string; detail: string } | null>(null);
 	let lastRollClearTimer: ReturnType<typeof setTimeout> | null = null;
+	// Arms the next percentile roll (skill/characteristic/SAN) with bonus (+) or
+	// penalty (−) dice; auto-resets to 0 once that roll is consumed.
+	let armedPercentileModifier = $state(0);
 
 	let isDirty = $state(false);
 
@@ -238,6 +242,7 @@
 	function startEdit() {
 		// Avoid overlapping with play-mode interactions.
 		playMode = false;
+		armedPercentileModifier = 0;
 		playSkillSearch = '';
 		editError = null;
 		// Clone from `liveChar`, not `char`. `char` is the page-load snapshot and
@@ -717,6 +722,48 @@
 		}
 	}
 
+	/** Consumes the armed bonus/penalty setting for one percentile roll, then resets it. */
+	function consumeArmedPercentileRoll(): PercentileModifierRoll {
+		const rolled = rollPercentileWithModifier(armedPercentileModifier);
+		armedPercentileModifier = 0;
+		return rolled;
+	}
+
+	function percentileDiceGroup(rolled: PercentileModifierRoll): DiceGroup {
+		return {
+			count: 1,
+			sides: 100,
+			results: [rolled.roll],
+			...(rolled.tensDice.length > 1 ? { allTensDice: rolled.tensDice } : {})
+		};
+	}
+
+	function percentileModifierFields(
+		rolled: PercentileModifierRoll
+	): { bonusDieCount?: number; penaltyDieCount?: number } {
+		if (rolled.netModifier > 0) return { bonusDieCount: rolled.netModifier };
+		if (rolled.netModifier < 0) return { penaltyDieCount: -rolled.netModifier };
+		return {};
+	}
+
+	function percentileBannerDetail(rolled: PercentileModifierRoll): string {
+		if (rolled.netModifier === 0) return `Rolled ${rolled.roll}`;
+		const kind = rolled.netModifier > 0 ? 'bonus' : 'penalty';
+		const count = Math.abs(rolled.netModifier);
+		const tensSummary = rolled.tensDice.join('/');
+		return `Rolled ${rolled.roll} (${count} ${kind} ${count === 1 ? 'die' : 'dice'}: tens ${tensSummary})`;
+	}
+
+	function modifierDiceSuffix(entry: { bonusDieCount?: number; penaltyDieCount?: number }): string {
+		if (entry.bonusDieCount) {
+			return ` · ${entry.bonusDieCount} bonus ${entry.bonusDieCount === 1 ? 'die' : 'dice'}`;
+		}
+		if (entry.penaltyDieCount) {
+			return ` · ${entry.penaltyDieCount} penalty ${entry.penaltyDieCount === 1 ? 'die' : 'dice'}`;
+		}
+		return '';
+	}
+
 	function outcomeDescription(result: CoCPercentileCheckResult): string {
 		if (result.isFumble) return 'Fumble';
 		switch (result.outcome) {
@@ -738,12 +785,13 @@
 		const target = char.characteristics.values[statId];
 		const half = halfValue(target);
 		const fifth = fifthValue(target);
-		const rawRoll = rollDie(100);
+		const rolled = consumeArmedPercentileRoll();
+		const rawRoll = rolled.roll;
 		const labelShort = CHARACTERISTIC_LABELS[statId];
 		diceRolling = true;
 		try {
 			await showDiceRoll(
-				makeDiceRollRequest([{ count: 1, sides: 100, results: [rawRoll] }], {
+				makeDiceRollRequest([percentileDiceGroup(rolled)], {
 					label: labelShort,
 					reveal: 'after-settle'
 				})
@@ -765,12 +813,13 @@
 				rawRoll,
 				effectiveRoll: checked.effectiveRoll,
 				outcome: checked.outcome,
-				isFumble: checked.isFumble
+				isFumble: checked.isFumble,
+				...percentileModifierFields(rolled)
 			};
 			appendPlayHistory(entry);
 			showTransientRollBanner({
 				title: `${labelShort}: ${outcomeDescription(checked)}`,
-				detail: `Rolled ${rawRoll}`
+				detail: percentileBannerDetail(rolled)
 			});
 			await persistInvestigator();
 		} finally {
@@ -783,12 +832,13 @@
 		const target = skill.total;
 		const half = skill.half;
 		const fifth = skill.fifth;
-		const rawRoll = rollDie(100);
+		const rolled = consumeArmedPercentileRoll();
+		const rawRoll = rolled.roll;
 		const labelShort = skillRowLabel(skill);
 		diceRolling = true;
 		try {
 			await showDiceRoll(
-				makeDiceRollRequest([{ count: 1, sides: 100, results: [rawRoll] }], {
+				makeDiceRollRequest([percentileDiceGroup(rolled)], {
 					label: labelShort,
 					reveal: 'after-settle'
 				})
@@ -811,7 +861,8 @@
 				rawRoll,
 				effectiveRoll: checked.effectiveRoll,
 				outcome: checked.outcome,
-				isFumble: checked.isFumble
+				isFumble: checked.isFumble,
+				...percentileModifierFields(rolled)
 			};
 			appendPlayHistory(entry);
 			if (isMarkEligible(skill.skillId, skill.customName, entry)) {
@@ -819,7 +870,7 @@
 			}
 			showTransientRollBanner({
 				title: `${labelShort}: ${outcomeDescription(checked)}`,
-				detail: `Rolled ${rawRoll}`
+				detail: percentileBannerDetail(rolled)
 			});
 			await persistInvestigator();
 		} finally {
@@ -1049,11 +1100,12 @@
 	async function rollSanCheck() {
 		if (diceRolling) return;
 		const target = currentSanity;
-		const rawRoll = rollDie(100);
+		const rolled = consumeArmedPercentileRoll();
+		const rawRoll = rolled.roll;
 		diceRolling = true;
 		try {
 			await showDiceRoll(
-				makeDiceRollRequest([{ count: 1, sides: 100, results: [rawRoll] }], {
+				makeDiceRollRequest([percentileDiceGroup(rolled)], {
 					label: 'SAN',
 					reveal: 'after-settle'
 				})
@@ -1073,9 +1125,10 @@
 				effectiveRoll: checked.effectiveRoll,
 				outcome: checked.outcome,
 				isFumble: checked.isFumble,
-				lossApplied: false
+				lossApplied: false,
+				...percentileModifierFields(rolled)
 			});
-			showTransientRollBanner({ title: `SAN: ${outcomeDescription(checked)}`, detail: `Rolled ${rawRoll}` });
+			showTransientRollBanner({ title: `SAN: ${outcomeDescription(checked)}`, detail: percentileBannerDetail(rolled) });
 			await persistInvestigator();
 		} finally {
 			diceRolling = false;
@@ -1604,7 +1657,10 @@
 					</button>
 					<button
 						type="button"
-						onclick={() => (playMode = !playMode)}
+						onclick={() => {
+							playMode = !playMode;
+							if (!playMode) armedPercentileModifier = 0;
+						}}
 						class="cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium transition-colors
 							{playMode
 								? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
@@ -1633,15 +1689,22 @@
 		<section aria-labelledby="in-play-heading" class="rounded-md border-2 border-[var(--color-primary)] bg-[var(--color-card)] p-3 space-y-3">
 			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 				<h2 id="in-play-heading" class="text-sm font-semibold uppercase tracking-wider text-[var(--color-primary)]">In-Play Tracking</h2>
-				{#if isDirty}
-					<button
-						type="button"
-						onclick={savePlayState}
-						class="rounded bg-[var(--color-primary)] px-3 py-1 text-xs font-medium text-[var(--color-primary-foreground)]"
-					>
-						Save
-					</button>
-				{/if}
+				<div class="flex flex-wrap items-center gap-3">
+					<PercentileModifierStepper
+						value={armedPercentileModifier}
+						disabled={diceRolling}
+						onChange={(v) => (armedPercentileModifier = v)}
+					/>
+					{#if isDirty}
+						<button
+							type="button"
+							onclick={savePlayState}
+							class="rounded bg-[var(--color-primary)] px-3 py-1 text-xs font-medium text-[var(--color-primary-foreground)]"
+						>
+							Save
+						</button>
+					{/if}
+				</div>
 			</div>
 
 			<!--
@@ -1781,6 +1844,7 @@
 												isFumble: entry.isFumble
 											})}
 										</span>
+										<span class="text-[var(--color-muted-foreground)]">{modifierDiceSuffix(entry)}</span>
 									</div>
 								{:else if entry.targetKind === 'skillDevelopment'}
 									<div class="mt-0.5 text-[var(--color-muted-foreground)]">
@@ -1795,7 +1859,7 @@
 											effectiveRoll: entry.effectiveRoll,
 											outcome: entry.outcome,
 											isFumble: entry.isFumble
-										})}
+										})}{modifierDiceSuffix(entry)}
 									</div>
 								{:else if entry.targetKind === 'sanLoss'}
 									<div class="mt-0.5 text-[var(--color-muted-foreground)]">

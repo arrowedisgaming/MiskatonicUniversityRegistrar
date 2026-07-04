@@ -7,6 +7,13 @@ export interface DiceGroup {
 	count: number;
 	sides: DiceSides;
 	results: number[];
+	/**
+	 * Tens face values (0..90, multiples of 10) rolled for a bonus/penalty d100
+	 * check, in draw order. Only valid on a single-result d100 group; animates
+	 * every tens die that was drawn while the group's single result stays the
+	 * kept (effective) value.
+	 */
+	allTensDice?: number[];
 }
 
 export interface DiceRollRequest {
@@ -39,6 +46,24 @@ export function validateDiceGroup(group: DiceGroup): DiceGroup {
 	for (const result of group.results) {
 		if (!Number.isInteger(result) || result < 1 || result > group.sides) {
 			throw new RangeError(`Invalid d${group.sides} result: ${result}.`);
+		}
+	}
+
+	if (group.allTensDice) {
+		if (group.sides !== 100 || group.count !== 1) {
+			throw new RangeError('allTensDice is only valid on a single-result d100 group.');
+		}
+		if (group.allTensDice.length < 2 || group.allTensDice.length > 3) {
+			throw new RangeError('allTensDice must contain 2 or 3 tens dice.');
+		}
+		for (const tens of group.allTensDice) {
+			if (!Number.isInteger(tens) || tens < 0 || tens > 90 || tens % 10 !== 0) {
+				throw new RangeError(`Invalid tens die face: ${tens}.`);
+			}
+		}
+		const keptTensFace = rawTensFace(group.results[0]);
+		if (!group.allTensDice.includes(keptTensFace)) {
+			throw new RangeError('The kept result must match one of the tens dice.');
 		}
 	}
 
@@ -82,6 +107,15 @@ export function toRendererNotation(request: DiceRollRequest): RendererNotation {
 		if (group.count === 0) continue;
 
 		if (group.sides === 100) {
+			if (group.allTensDice) {
+				notationParts.push(`${group.allTensDice.length}d100`, '1d10');
+				for (const tens of group.allTensDice) {
+					results.push(tens === 0 ? 100 : tens);
+				}
+				results.push(toPercentileOnesDie(group.results[0]));
+				continue;
+			}
+
 			notationParts.push(`${group.count}d100`, `${group.count}d10`);
 			for (const result of group.results) {
 				results.push(toPercentileTensDie(result));
@@ -104,6 +138,13 @@ export function toRendererNotation(request: DiceRollRequest): RendererNotation {
 		notation: `${notationParts.join('+')}@${results.join(',')}`,
 		results
 	};
+}
+
+/** Raw tens face (0..90) implied by a kept d100 candidate; 100 implies a tens face of 0. */
+function rawTensFace(result: number): number {
+	if (result === 100) return 0;
+	const ones = result % 10;
+	return result - ones;
 }
 
 function toPercentileTensDie(result: number): number {

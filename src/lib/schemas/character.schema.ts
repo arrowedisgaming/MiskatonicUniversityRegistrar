@@ -148,7 +148,9 @@ const playRollHistorySanCheck = z.object({
 	effectiveRoll: z.number().int().min(1).max(100),
 	outcome: z.enum(['critical', 'extreme', 'hard', 'regular', 'failure']),
 	isFumble: z.boolean(),
-	lossApplied: z.boolean()
+	lossApplied: z.boolean(),
+	bonusDieCount: z.number().int().min(0).max(2).optional(),
+	penaltyDieCount: z.number().int().min(0).max(2).optional()
 });
 
 const playRollHistorySanLoss = z.object({
